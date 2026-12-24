@@ -58,12 +58,12 @@ def send_tg(text):
 
 def get_spot_price():
     try:
-        r = requests.get("https://api.coinbase.com/v2/prices/BTC-USD/spot", timeout=8).json()
-        return float(r["data"]["amount"])
+        r = requests.get("https://data-api.binance.vision/api/v3/ticker/price?symbol=BTCUSDT", timeout=8).json()
+        return float(r["price"])
     except: pass
     try:
-        r = requests.get("https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT", timeout=8).json()
-        return float(r["price"])
+        r = requests.get("https://api.coinbase.com/v2/prices/BTC-USD/spot", timeout=8).json()
+        return float(r["data"]["amount"])
     except: pass
     return None
 
@@ -94,15 +94,11 @@ def rsi_list(prices, window=14):
 
 def get_history():
     try:
-        time.sleep(random.uniform(0.5, 1))
-        r = requests.get("https://query1.finance.yahoo.com/v8/finance/chart/BTC-USD?range=5d&interval=5m",
-            headers={"User-Agent": "Mozilla/5.0"}, timeout=15).json()
-        res = r["chart"]["result"][0]
-        q = res["indicators"]["quote"][0]
-        close = [c for c in q["close"] if c is not None]
-        highs = [h for h in q["high"] if h is not None]
-        lows = [l for l in q["low"] if l is not None]
-        vol = [v if v is not None else 0 for v in (q.get("volume") or [])]
+        r = requests.get("https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=5m&limit=500", timeout=15).json()
+        close = [float(c[4]) for c in r]
+        highs = [float(c[2]) for c in r]
+        lows = [float(c[3]) for c in r]
+        vol = [float(c[5]) for c in r]
         if len(close) < 100: return None
         ema9_l = ema_list(close, 9)
         ema20_l = ema_list(close, 20)
@@ -182,19 +178,18 @@ def check_fast_loop():
 
 def check_market():
     global last_price, last_rsi, last_check, active_trade
-    print("MARKET V15.2 BTC 5M PULLBACK STARTED", flush=True)
+    print("MARKET V15.2 BTC 5M PULLBACK 30S STARTED", flush=True)
     while True:
         try:
             d = get_data()
             if d is None:
-                print("NO DATA - retry in 60s", flush=True)
-                time.sleep(60); continue
+                print("NO DATA - retry in 30s", flush=True)
+                time.sleep(30); continue
             price = d["price"]; ema9 = d["ema9"]; ema20 = d["ema20"]; ema50 = d["ema50"]; ema200 = d["ema200"]; rsi = d["rsi"]; roc = d["roc"]
             last_price = price; last_rsi = rsi; last_check = lagos_time()
             print(f"CHECK BTC {price:.2f} RSI {rsi:.1f} ROC {roc:.4f} EMA20 {ema20:.2f} EMA50 {ema50:.2f} DIST20 {abs(price-ema20)/price*100:.3f}%", flush=True)
             if active_trade:
-                time.sleep(90); continue
-            # No session filter for BTC - trades 24/7
+                time.sleep(30); continue
             dist_20 = abs(price-ema20)/price*100
             buy_trend = (price > ema200) and (price > ema50)
             buy_pullback = (dist_20 < 0.18) and (d["low_now"] <= ema20 * 1.001) and (price > ema20)
@@ -234,9 +229,9 @@ def check_market():
                 if send_tg(f"🔁 <b>SELL 5/5 BTC PULLBACK V15.2 5M</b>\nSPOT {price:.2f}\nEntry {price:.2f}\nTP {tp:.2f} (-$500)\nSL {sl:.2f} (+$250)\nEMA50 {ema50:.2f}\n\n{details}\nScore {sell_score}/5"):
                     with trade_lock:
                         active_trade = {"dir": "SELL", "entry": price, "tp": tp, "sl": sl, "entry_time": lagos_datetime()}
-            time.sleep(120)
+            time.sleep(30)
         except Exception as e:
-            print(f"ERR {e}", flush=True); time.sleep(60)
+            print(f"ERR {e}", flush=True); time.sleep(30)
         finally:
             gc.collect()
 
@@ -251,8 +246,10 @@ def telegram_loop():
                 text = upd.get("message", {}).get("text", ""); chat = str(upd.get("message", {}).get("chat", {}).get("id", ""))
                 if chat != CHAT_ID: continue
                 if "/status" in text or "/start" in text:
+                    live = get_spot_price()
+                    if live: last_price = live
                     tr = "No trade" if not active_trade else f"{active_trade['dir']} {active_trade['entry']:.2f}"
-                    send_tg(f"✅ <b>V15.2 BTC 5M PULLBACK LIVE</b>\nSPOT {last_price:.2f}\n{tr}\nLast {last_check} Lagos\nSaved Trades: {len(journal)} | TP: {stats['tp_hits']} SL: {stats['sl_hits']}")
+                    send_tg(f"✅ <b>V15.2 BTC 5M PULLBACK LIVE</b>\nSPOT {last_price:.2f}\n{tr}\nLast {lagos_time()} Lagos\nSaved Trades: {len(journal)} | TP: {stats['tp_hits']} SL: {stats['sl_hits']}")
                 elif "/pnl" in text or "/stats" in text:
                     total = stats["wins"] + stats["losses"]
                     wr = (stats["wins"]/total*100) if total > 0 else 0
