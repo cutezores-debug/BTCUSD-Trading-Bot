@@ -66,12 +66,8 @@ def get_spot_price():
     try:
         r = requests.get("https://data-api.binance.vision/api/v3/ticker/price?symbol=BTCUSDT", timeout=8).json()
         return float(r["price"])
-    except: pass
-    try:
-        r = requests.get("https://api.coinbase.com/v2/prices/BTC-USD/spot", timeout=8).json()
-        return float(r["data"]["amount"])
-    except: pass
-    return None
+    except:
+        return None
 
 def ema_list(prices, window):
     k = 2 / (window + 1); out = []; e = prices[0]
@@ -138,7 +134,7 @@ def check_fast_loop():
 
 def check_market():
     global last_price, last_check, active_trade
-    print("V15.5 BTC PRICE SCAN 2S STARTED", flush=True)
+    print("V15.6 BTC BINANCE SPOT ONLY SCAN 2S STARTED", flush=True)
     hist = None; hist_time = 0; scan_low = None; scan_high = None
     while True:
         try:
@@ -148,10 +144,9 @@ def check_market():
                     hist = new_hist; hist_time = time.time(); scan_low = None; scan_high = None
             if hist is None:
                 time.sleep(2); continue
-            spot = get_spot_price()
-            if spot is None:
+            price = get_spot_price()
+            if price is None:
                 time.sleep(2); continue
-            price = spot
             scan_low = price if scan_low is None else min(scan_low, price)
             scan_high = price if scan_high is None else max(scan_high, price)
             premium = hist["fut_price"] - price
@@ -170,12 +165,12 @@ def check_market():
             if buy_score == 5:
                 tp = price+500; sl = price-250
                 details = "\n".join([f"{'✅' if ok else '❌'} {name}" for name, ok in buy_filters])
-                if send_tg(f"🔁 <b>BUY 5/5 BTC PULLBACK V15.5 5M</b>\nSPOT {price:.2f}\nEntry {price:.2f}\nTP {tp:.2f} (+$500)\nSL {sl:.2f} (-$250)\n{lagos_time()} Lagos\n\n{details}\nScore {buy_score}/5"):
+                if send_tg(f"🔁 <b>BUY 5/5 BTC PULLBACK V15.6 5M</b>\nBINANCE SPOT {price:.2f}\nEntry {price:.2f}\nTP {tp:.2f} (+$500)\nSL {sl:.2f} (-$250)\n{lagos_time()} Lagos\n\n{details}\nScore {buy_score}/5"):
                     with trade_lock: active_trade = {"dir":"BUY","entry":price,"tp":tp,"sl":sl,"entry_time":lagos_datetime()}
             elif sell_score == 5:
                 tp = price-500; sl = price+250
                 details = "\n".join([f"{'✅' if ok else '❌'} {name}" for name, ok in sell_filters])
-                if send_tg(f"🔁 <b>SELL 5/5 BTC PULLBACK V15.5 5M</b>\nSPOT {price:.2f}\nEntry {price:.2f}\nTP {tp:.2f} (-$500)\nSL {sl:.2f} (+$250)\n{lagos_time()} Lagos\n\n{details}\nScore {sell_score}/5"):
+                if send_tg(f"🔁 <b>SELL 5/5 BTC PULLBACK V15.6 5M</b>\nBINANCE SPOT {price:.2f}\nEntry {price:.2f}\nTP {tp:.2f} (-$500)\nSL {sl:.2f} (+$250)\n{lagos_time()} Lagos\n\n{details}\nScore {sell_score}/5"):
                     with trade_lock: active_trade = {"dir":"SELL","entry":price,"tp":tp,"sl":sl,"entry_time":lagos_datetime()}
             time.sleep(2)
         except Exception as e:
@@ -193,14 +188,9 @@ def telegram_loop():
                 if chat != CHAT_ID: continue
                 if "/status" in text or "/start" in text:
                     t0 = time.time(); binance = get_spot_price(); t_binance = time.time()-t0
-                    coinbase = bitstamp = None
-                    try: coinbase = float(requests.get("https://api.coinbase.com/v2/prices/BTC-USD/spot", timeout=8).json()["data"]["amount"])
-                    except: pass
-                    try: bitstamp = float(requests.get("https://www.bitstamp.net/api/v2/ticker/btcusd/", timeout=8).json()["last"])
-                    except: pass
                     if binance: last_price = binance
                     tr = "No trade" if not active_trade else f"{active_trade['dir']} {active_trade['entry']:.2f}"
-                    send_tg(f"✅ <b>BTC PRICE TEST V15.5 SCAN 2S</b>\nBinance {binance:.2f} ({t_binance:.1f}s)\nCoinbase {coinbase}\nBitstamp {bitstamp}\n{tr}\n{lagos_time()} Lagos\nSaved Trades: {len(journal)} | TP: {stats['tp_hits']} SL: {stats['sl_hits']}")
+                    send_tg(f"✅ <b>BTC V15.6 ONLINE</b>\nBinance Spot {binance:.2f} ({t_binance:.1f}s)\nScan: Every 2s\n{tr}\n{lagos_time()} Lagos\nSaved Trades: {len(journal)} | TP: {stats['tp_hits']} SL: {stats['sl_hits']}")
                 elif "/pnl" in text or "/stats" in text:
                     total = stats["wins"]+stats["losses"]; wr = (stats["wins"]/total*100) if total else 0
                     send_tg(f"📊 <b>BTC V15 PNL STATS</b>\nWins: {stats['wins']}\nLosses: {stats['losses']}\nWin Rate: {wr:.1f}%\nTP Hits: {stats['tp_hits']}\nSL Hits: {stats['sl_hits']}\nTotal PnL: {stats['total_pnl']:+.2f} ({stats['total_pnl_pct']:+.2f}%)\nTotal Trades: {total}")
@@ -213,7 +203,7 @@ def telegram_loop():
         except: time.sleep(3)
 
 @app.route("/")
-def home(): return f"V15.5 BTC {last_price} {last_check} Wins {stats['wins']} Losses {stats['losses']} PnL {stats['total_pnl']:.2f} Saved {len(journal)}"
+def home(): return f"V15.6 BTC {last_price} {last_check} Wins {stats['wins']} Losses {stats['losses']} PnL {stats['total_pnl']:.2f} Saved {len(journal)}"
 
 threading.Thread(target=telegram_loop, daemon=True).start()
 threading.Thread(target=check_market, daemon=True).start()
