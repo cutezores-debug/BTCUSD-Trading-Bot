@@ -4,6 +4,7 @@ from datetime import datetime, timezone, timedelta
 
 BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 CHAT_ID = os.getenv("TELEGRAM_CHAT_ID")
+PRICE_OFFSET = -22
 app = Flask(__name__)
 last_price = 0
 last_check = "Never"
@@ -65,7 +66,7 @@ def send_tg(text):
 def get_spot_price():
     try:
         r = requests.get("https://data-api.binance.vision/api/v3/ticker/price?symbol=BTCUSDT", timeout=8).json()
-        return float(r["price"])
+        return float(r["price"]) + PRICE_OFFSET
     except:
         return None
 
@@ -134,7 +135,7 @@ def check_fast_loop():
 
 def check_market():
     global last_price, last_check, active_trade
-    print("V15.6 BTC BINANCE SPOT ONLY SCAN 2S STARTED", flush=True)
+    print("V15.7 BTC BINANCE SPOT -22 SCAN 2S STARTED", flush=True)
     hist = None; hist_time = 0; scan_low = None; scan_high = None
     while True:
         try:
@@ -151,6 +152,7 @@ def check_market():
             scan_high = price if scan_high is None else max(scan_high, price)
             premium = hist["fut_price"] - price
             ema9 = hist["ema9"]-premium; ema20 = hist["ema20"]-premium; ema50 = hist["ema50"]-premium; ema200 = hist["ema200"]-premium
+            prev_close = hist["prev_close"]-premium
             rsi = hist["rsi"]; roc = hist["roc"]
             low_now = min(hist["low_now"]-premium, scan_low)
             high_now = max(hist["high_now"]-premium, scan_high)
@@ -159,18 +161,18 @@ def check_market():
             if active_trade:
                 time.sleep(2); continue
             dist_20 = abs(price-ema20)/price*100
-            buy_filters = [(f"1. Trend Price>EMA200 + EMA50 {ema50:.2f}", (price>ema200) and (price>ema50)),(f"2. Pullback Touched EMA20 Dist {dist_20:.3f}%", (dist_20<0.18) and (low_now<=ema20*1.001) and (price>ema20)),("3. Bounce EMA9>EMA20 + Close Up", (ema9>ema20) and hist["ema9_slope_up"] and (price>hist["prev_close"])),(f"4. RSI Turning Up {hist['rsi_prev']:.1f} -> {rsi:.1f}", (45<rsi<62) and (rsi>hist["rsi_prev"])),(f"5. MOM ROC {roc:.3f}% + Vol Building", (roc>0.02) and (hist["vol_now"]>hist["vol_prev"]))]
-            sell_filters = [(f"1. Trend Price<EMA200 + EMA50 {ema50:.2f}", (price<ema200) and (price<ema50)),(f"2. Pullback Touched EMA20 Dist {dist_20:.3f}%", (dist_20<0.18) and (high_now>=ema20*0.999) and (price<ema20)),("3. Rejection EMA9<EMA20 + Close Down", (ema9<ema20) and hist["ema9_slope_down"] and (price<hist["prev_close"])),(f"4. RSI Turning Down {hist['rsi_prev']:.1f} -> {rsi:.1f}", (38<rsi<55) and (rsi<hist["rsi_prev"])),(f"5. MOM ROC {roc:.3f}% + Vol Building", (roc<-0.02) and (hist["vol_now"]>hist["vol_prev"]))]
+            buy_filters = [(f"1. Trend Price>EMA200 + EMA50 {ema50:.2f}", (price>ema200) and (price>ema50)),(f"2. Pullback Touched EMA20 Dist {dist_20:.3f}%", (dist_20<0.18) and (low_now<=ema20*1.001) and (price>ema20)),("3. Bounce EMA9>EMA20 + Close Up", (ema9>ema20) and hist["ema9_slope_up"] and (price>prev_close)),(f"4. RSI Turning Up {hist['rsi_prev']:.1f} -> {rsi:.1f}", (45<rsi<62) and (rsi>hist["rsi_prev"])),(f"5. MOM ROC {roc:.3f}% + Vol Building", (roc>0.02) and (hist["vol_now"]>hist["vol_prev"]))]
+            sell_filters = [(f"1. Trend Price<EMA200 + EMA50 {ema50:.2f}", (price<ema200) and (price<ema50)),(f"2. Pullback Touched EMA20 Dist {dist_20:.3f}%", (dist_20<0.18) and (high_now>=ema20*0.999) and (price<ema20)),("3. Rejection EMA9<EMA20 + Close Down", (ema9<ema20) and hist["ema9_slope_down"] and (price<prev_close)),(f"4. RSI Turning Down {hist['rsi_prev']:.1f} -> {rsi:.1f}", (38<rsi<55) and (rsi<hist["rsi_prev"])),(f"5. MOM ROC {roc:.3f}% + Vol Building", (roc<-0.02) and (hist["vol_now"]>hist["vol_prev"]))]
             buy_score = sum(1 for _, ok in buy_filters if ok); sell_score = sum(1 for _, ok in sell_filters if ok)
             if buy_score == 5:
                 tp = price+500; sl = price-250
                 details = "\n".join([f"{'✅' if ok else '❌'} {name}" for name, ok in buy_filters])
-                if send_tg(f"🔁 <b>BUY 5/5 BTC PULLBACK V15.6 5M</b>\nBINANCE SPOT {price:.2f}\nEntry {price:.2f}\nTP {tp:.2f} (+$500)\nSL {sl:.2f} (-$250)\n{lagos_time()} Lagos\n\n{details}\nScore {buy_score}/5"):
+                if send_tg(f"🔁 <b>BUY 5/5 BTC PULLBACK V15.7 5M</b>\nBINANCE SPOT -22: {price:.2f}\nEntry {price:.2f}\nTP {tp:.2f} (+$500)\nSL {sl:.2f} (-$250)\n{lagos_time()} Lagos\n\n{details}\nScore {buy_score}/5"):
                     with trade_lock: active_trade = {"dir":"BUY","entry":price,"tp":tp,"sl":sl,"entry_time":lagos_datetime()}
             elif sell_score == 5:
                 tp = price-500; sl = price+250
                 details = "\n".join([f"{'✅' if ok else '❌'} {name}" for name, ok in sell_filters])
-                if send_tg(f"🔁 <b>SELL 5/5 BTC PULLBACK V15.6 5M</b>\nBINANCE SPOT {price:.2f}\nEntry {price:.2f}\nTP {tp:.2f} (-$500)\nSL {sl:.2f} (+$250)\n{lagos_time()} Lagos\n\n{details}\nScore {sell_score}/5"):
+                if send_tg(f"🔁 <b>SELL 5/5 BTC PULLBACK V15.7 5M</b>\nBINANCE SPOT -22: {price:.2f}\nEntry {price:.2f}\nTP {tp:.2f} (-$500)\nSL {sl:.2f} (+$250)\n{lagos_time()} Lagos\n\n{details}\nScore {sell_score}/5"):
                     with trade_lock: active_trade = {"dir":"SELL","entry":price,"tp":tp,"sl":sl,"entry_time":lagos_datetime()}
             time.sleep(2)
         except Exception as e:
@@ -190,7 +192,7 @@ def telegram_loop():
                     t0 = time.time(); binance = get_spot_price(); t_binance = time.time()-t0
                     if binance: last_price = binance
                     tr = "No trade" if not active_trade else f"{active_trade['dir']} {active_trade['entry']:.2f}"
-                    send_tg(f"✅ <b>BTC V15.6 ONLINE</b>\nBinance Spot {binance:.2f} ({t_binance:.1f}s)\nScan: Every 2s\n{tr}\n{lagos_time()} Lagos\nSaved Trades: {len(journal)} | TP: {stats['tp_hits']} SL: {stats['sl_hits']}")
+                    send_tg(f"✅ <b>BTC V15.7 ONLINE</b>\nBinance Spot -22: {binance:.2f} ({t_binance:.1f}s)\nScan: Every 2s\n{tr}\n{lagos_time()} Lagos\nSaved Trades: {len(journal)} | TP: {stats['tp_hits']} SL: {stats['sl_hits']}")
                 elif "/pnl" in text or "/stats" in text:
                     total = stats["wins"]+stats["losses"]; wr = (stats["wins"]/total*100) if total else 0
                     send_tg(f"📊 <b>BTC V15 PNL STATS</b>\nWins: {stats['wins']}\nLosses: {stats['losses']}\nWin Rate: {wr:.1f}%\nTP Hits: {stats['tp_hits']}\nSL Hits: {stats['sl_hits']}\nTotal PnL: {stats['total_pnl']:+.2f} ({stats['total_pnl_pct']:+.2f}%)\nTotal Trades: {total}")
@@ -203,7 +205,7 @@ def telegram_loop():
         except: time.sleep(3)
 
 @app.route("/")
-def home(): return f"V15.6 BTC {last_price} {last_check} Wins {stats['wins']} Losses {stats['losses']} PnL {stats['total_pnl']:.2f} Saved {len(journal)}"
+def home(): return f"V15.7 BTC {last_price} {last_check} Wins {stats['wins']} Losses {stats['losses']} PnL {stats['total_pnl']:.2f} Saved {len(journal)}"
 
 threading.Thread(target=telegram_loop, daemon=True).start()
 threading.Thread(target=check_market, daemon=True).start()
